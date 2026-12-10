@@ -85,6 +85,32 @@ class EnergyNetworkTest {
     }
 
     @Test
+    void wireLinksDistantConnectorsAndCountsItsResistance() {
+        Source generator = new Source(220, 5000);
+        Sink machine = new Sink(220, 2200);
+        Cable connectorA = new Cable(220, 100.0, 0.0), connectorB = new Cable(220, 100.0, 0.0);
+        Cable wire = new Cable(220, 100.0, 1.0);
+        Pos a = new Pos(1, 0, 0), b = new Pos(10, 0, 0);
+        TestTopology topology = new TestTopology()
+                .placeFace(0, 0, 0, Side.EAST, generator)
+                .placeFace(1, 0, 0, Side.WEST, connectorA)
+                .placeFace(10, 0, 0, Side.EAST, connectorB)
+                .placeFace(11, 0, 0, Side.WEST, machine);
+        assertEquals(2, topology.build().size(), "sem o fio, as duas pontas são redes separadas");
+
+        // o fio é um vértice à parte, anotado na posição da primeira ponta
+        topology.link(a, connectorA, a, wire).link(a, wire, b, connectorB);
+        List<EnergyNetwork<Pos>> networks = topology.build();
+        assertEquals(1, networks.size());
+
+        NetworkTickReport report = networks.get(0).tick(GridListener.none());
+        // RA = 2200 / 220 = 10; perda no fio = 10² × 1 = 100 CW
+        assertEquals(2200, machine.lastReceived);
+        assertEquals(100, report.losses());
+        assertEquals(2300, generator.lastDrawn);
+    }
+
+    @Test
     void resistiveLossesFollowCurrentSquaredTimesResistance() {
         Source generator = new Source(220, 5000);
         Sink machine = new Sink(220, 2200);

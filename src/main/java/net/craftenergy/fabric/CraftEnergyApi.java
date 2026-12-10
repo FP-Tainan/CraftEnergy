@@ -9,6 +9,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+
 /**
  * Ponto de entrada do Craft Energy para outros mods.
  *
@@ -29,10 +33,31 @@ public final class CraftEnergyApi {
     public static final BlockApiLookup<EnergyNode, Direction> NODE = BlockApiLookup.get(
             Identifier.fromNamespaceAndPath(MOD_ID, "energy_node"), EnergyNode.class, Direction.class);
 
+    private static final List<LinkProvider> LINK_PROVIDERS = new CopyOnWriteArrayList<>();
     private static final Side[] SIDES = Side.values();
     private static final Direction[] DIRECTIONS = Direction.values();
 
     private CraftEnergyApi() {}
+
+    /**
+     * Ligações da rede além das faces dos blocos: fios entre conectores distantes. Para cada
+     * vértice que {@code node} em {@code pos} alcança, o provedor chama {@code out} com a posição e
+     * o nó do outro lado; o outro lado tem de devolver este. Quem cria ou desfaz uma ligação chama
+     * {@link #markChanged} nas duas pontas. Um condutor que não é bloco (o próprio fio) implementa
+     * {@link net.craftenergy.api.DetachedConductor}.
+     */
+    @FunctionalInterface
+    public interface LinkProvider {
+        void links(ServerLevel level, BlockPos pos, EnergyNode node, BiConsumer<BlockPos, EnergyNode> out);
+    }
+
+    public static void registerLinks(LinkProvider provider) {
+        LINK_PROVIDERS.add(provider);
+    }
+
+    static void links(ServerLevel level, BlockPos pos, EnergyNode node, BiConsumer<BlockPos, EnergyNode> out) {
+        for (LinkProvider provider : LINK_PROVIDERS) provider.links(level, pos, node, out);
+    }
 
     /** Avisa que a conexão elétrica em {@code pos} mudou; a rede é reconstruída no próximo tick. */
     public static void markChanged(Level level, BlockPos pos) {

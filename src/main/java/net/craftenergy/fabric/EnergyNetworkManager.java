@@ -6,6 +6,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import net.craftenergy.api.DetachedConductor;
 import net.craftenergy.api.EnergyConductor;
 import net.craftenergy.api.Side;
 import net.craftenergy.grid.EnergyNetwork;
@@ -26,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,17 +57,20 @@ public final class EnergyNetworkManager {
     private final LongOpenHashSet dirty = new LongOpenHashSet();
     private final Long2DoubleOpenHashMap heat = new Long2DoubleOpenHashMap();
     private final LongOpenHashSet heatedThisTick = new LongOpenHashSet();
+    /** Calor dos condutores que não são bloco (fios entre conectores), por instância. */
+    private final Map<DetachedConductor, Double> detachedHeat = new IdentityHashMap<>();
+    private final Set<DetachedConductor> detachedHeatedThisTick = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private final GridListener<Long> listener = new GridListener<>() {
         @Override
         public void conductorOvercurrent(Long pos, EnergyConductor conductor, double current) {
             double ratio = conductor.maxCurrent() <= 0 ? 2.0 : current / conductor.maxCurrent();
-            addHeat(pos, (ratio - 1.0) * overcurrentHeatPerTick);
+            heat(pos, conductor, (ratio - 1.0) * overcurrentHeatPerTick);
         }
 
         @Override
         public void conductorOvervoltage(Long pos, EnergyConductor conductor, int voltage) {
-            addHeat(pos, overvoltageHeatPerTick);
+            heat(pos, conductor, overvoltageHeatPerTick);
         }
     };
 
@@ -86,6 +92,11 @@ public final class EnergyNetworkManager {
 
     public List<EnergyNetwork<Long>> networks() {
         return Collections.unmodifiableList(this.networks);
+    }
+
+    /** Calor de um condutor que não é bloco, de 0 (frio) a 1 (queima). */
+    public double heatOf(DetachedConductor conductor) {
+        return this.detachedHeat.getOrDefault(conductor, 0.0);
     }
 
     /** Calor do cabo em {@code pos}, de 0 (frio) a 1 (queima). */
@@ -163,8 +174,9 @@ public final class EnergyNetworkManager {
     private void tick() {
         if (!this.dirty.isEmpty()) rebuild();
 
-        if (!this.networks.isEmpty() || !this.heat.isEmpty()) {
+        if (!this.networks.isEmpty() || !this.heat.isEmpty() || !this.detachedHeat.isEmpty()) {
             this.heatedThisTick.clear();
+            this.detachedHeatedThisTick.clear();
             for (EnergyNetwork<Long> network : this.networks) {
                 network.tick(this.listener);
             }
@@ -175,6 +187,15 @@ public final class EnergyNetworkManager {
             List<Runnable> actions = new ArrayList<>(this.afterTick.values());
             this.afterTick.clear();
             actions.forEach(Runnable::run);
+        }
+    }
+
+    private void heat(long pos, EnergyConductor conductor, double amount) {
+        if (conductor instanceof DetachedConductor detached) {
+            this.detachedHeatedThisTick.add(detached);
+            this.detachedHeat.merge(detached, Math.max(0.0, amount), Double::sum);
+        } else {
+            addHeat(pos, amount);
         }
     }
 
@@ -218,6 +239,28 @@ public final class EnergyNetworkManager {
         for (int i = 0; i < burned.size(); i++) {
             burn(burned.getLong(i));
         }
+
+        // os fios: o mesmo calor e o mesmo resfriamento, mas quem queima é o dono do fio
+        List<DetachedConductor> burnedWires = new ArrayList<>();
+        Iterator<Map.Entry<DetachedConductor, Double>> wires = this.detachedHeat.entrySet().iterator();
+        while (wires.hasNext()) {
+            Map.Entry<DetachedConductor, Double> entry = wires.next();
+            double value = entry.getValue();
+            if (value >= 1.0) {
+                burnedWires.add(entry.getKey());
+                wires.remove();
+                continue;
+            }
+            if (!this.detachedHeatedThisTick.contains(entry.getKey())) {
+                value *= coolingFactor;
+                if (value < 0.01) {
+                    wires.remove();
+                    continue;
+                }
+                entry.setValue(value);
+            }
+        }
+        burnedWires.forEach(DetachedConductor::burn);
     }
 
     private void burn(long packed) {

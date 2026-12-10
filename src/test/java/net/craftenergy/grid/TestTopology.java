@@ -16,6 +16,16 @@ final class TestTopology implements GridTopology<TestTopology.Pos> {
     record Pos(int x, int y, int z) {}
 
     private final Map<Pos, EnergyNode[]> faces = new HashMap<>();
+    private final List<Link> links = new ArrayList<>();
+
+    private record Link(Pos fromPos, EnergyNode from, Pos toPos, EnergyNode to) {}
+
+    /** Liga dois vértices distantes (um fio), nos dois sentidos. */
+    TestTopology link(Pos aPos, EnergyNode a, Pos bPos, EnergyNode b) {
+        this.links.add(new Link(aPos, a, bPos, b));
+        this.links.add(new Link(bPos, b, aPos, a));
+        return this;
+    }
 
     /** Coloca um nó exposto nas 6 faces. */
     TestTopology place(int x, int y, int z, EnergyNode node) {
@@ -42,6 +52,13 @@ final class TestTopology implements GridTopology<TestTopology.Pos> {
     public EnergyNode nodeAt(Pos pos, Side side) {
         EnergyNode[] array = this.faces.get(pos);
         return array == null ? null : array[side.ordinal()];
+    }
+
+    @Override
+    public void links(Pos pos, EnergyNode node, java.util.function.BiConsumer<Pos, EnergyNode> out) {
+        for (Link link : this.links) {
+            if (link.fromPos().equals(pos) && link.from() == node) out.accept(link.toPos(), link.to());
+        }
     }
 
     @Override

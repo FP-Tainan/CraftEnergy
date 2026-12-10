@@ -15,7 +15,8 @@ import java.util.Set;
  * Monta as redes a partir de posições iniciais, seguindo as faces conectadas.
  *
  * <p>Dois nós vizinhos se ligam quando cada um expõe um nó na face voltada para o outro.
- * Transformadores expõem nós diferentes em cada lado, então separam redes.
+ * Transformadores expõem nós diferentes em cada lado, então separam redes. Além das faces, a
+ * topologia pode ligar vértices distantes ({@link GridTopology#links}, os fios entre conectores).
  */
 public final class NetworkBuilder {
     private NetworkBuilder() {}
@@ -57,17 +58,11 @@ public final class NetworkBuilder {
                 EnergyNode neighbourNode = topology.nodeAt(neighbourPos, side.opposite());
                 if (neighbourNode == null) continue;
 
-                GridVertex<P> neighbour = new GridVertex<>(neighbourPos, neighbourNode);
-                Integer neighbourIndex = index.get(neighbour);
-                if (neighbourIndex == null) {
-                    neighbourIndex = addVertex(neighbour, vertices, adjacency, index, queue, visited);
-                }
-
-                List<Integer> edges = adjacency.get(vertexIndex);
-                if (!edges.contains(neighbourIndex)) edges.add(neighbourIndex);
-                List<Integer> back = adjacency.get(neighbourIndex);
-                if (!back.contains(vertexIndex)) back.add(vertexIndex);
+                connect(vertexIndex, new GridVertex<>(neighbourPos, neighbourNode), vertices, adjacency, index, queue, visited);
             }
+            topology.links(vertex.pos(), vertex.node(), (linkPos, linkNode) -> {
+                if (linkNode != null) connect(vertexIndex, new GridVertex<>(linkPos, linkNode), vertices, adjacency, index, queue, visited);
+            });
         }
 
         int[][] edges = new int[vertices.size()][];
@@ -75,6 +70,21 @@ public final class NetworkBuilder {
             edges[i] = adjacency.get(i).stream().mapToInt(Integer::intValue).toArray();
         }
         return new EnergyNetwork<>(vertices, edges);
+    }
+
+    private static <P> void connect(int vertexIndex, GridVertex<P> neighbour, List<GridVertex<P>> vertices,
+                                    List<List<Integer>> adjacency, Map<GridVertex<P>, Integer> index,
+                                    ArrayDeque<GridVertex<P>> queue, Set<GridVertex<P>> visited) {
+        Integer neighbourIndex = index.get(neighbour);
+        if (neighbourIndex == null) {
+            neighbourIndex = addVertex(neighbour, vertices, adjacency, index, queue, visited);
+        }
+        if (neighbourIndex == vertexIndex) return;
+
+        List<Integer> edges = adjacency.get(vertexIndex);
+        if (!edges.contains(neighbourIndex)) edges.add(neighbourIndex);
+        List<Integer> back = adjacency.get(neighbourIndex);
+        if (!back.contains(vertexIndex)) back.add(vertexIndex);
     }
 
     private static <P> int addVertex(GridVertex<P> vertex, List<GridVertex<P>> vertices, List<List<Integer>> adjacency,
