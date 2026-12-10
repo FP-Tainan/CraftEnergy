@@ -56,6 +56,23 @@ class EnergyNetworkTest {
         assertEquals(1000, machine.lastReceived);
     }
 
+    /** A mesma fonte em duas faces encostadas no mesmo cabo: a oferta conta uma vez só, e ela é puxada uma vez. */
+    @Test
+    void sourceOnTwoFacesIsOfferedOnce() {
+        Source generator = new Source(220, 1000);
+        Sink machine = new Sink(220, 5000);
+        List<EnergyNetwork<Pos>> networks = new TestTopology()
+                .place(0, 0, 0, generator).place(0, 0, 1, generator)
+                .place(1, 0, 0, COPPER).place(1, 0, 1, COPPER)
+                .place(2, 0, 0, machine).build();
+
+        assertEquals(1, networks.size());
+        networks.get(0).tick(GridListener.none());
+
+        assertEquals(1000, machine.lastReceived);
+        assertEquals(1000, generator.lastDrawn);
+    }
+
     @Test
     void sharedStatelessCablesStillFormSeparateNetworks() {
         TestTopology topology = new TestTopology();

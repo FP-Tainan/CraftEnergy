@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -39,6 +40,11 @@ public final class EnergyNetwork<P> {
 
     private final List<GridVertex<P>> vertices;
     private final int[] sources;
+    /**
+     * Fontes que já apareceram antes na lista: uma máquina que mostra a mesma fonte em várias faces entra em cada face
+     * como ponta de caminho, mas a oferta dela conta uma vez só.
+     */
+    private final boolean[] repeatedSource;
     private final int[] sinks;
     private final int[] buffers;
     private final int[] conductors;
@@ -75,6 +81,9 @@ public final class EnergyNetwork<P> {
         }
 
         this.sources = toArray(sourceList);
+        this.repeatedSource = new boolean[this.sources.length];
+        Set<EnergyNode> seenSources = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 0; i < this.sources.length; i++) this.repeatedSource[i] = !seenSources.add(vertices.get(this.sources[i]).node());
         this.sinks = toArray(sinkList);
         this.buffers = toArray(bufferList);
         this.conductors = toArray(conductorList);
@@ -153,6 +162,7 @@ public final class EnergyNetwork<P> {
         long[] sourceAvailable = new long[this.sources.length];
         long totalSource = 0;
         for (int i = 0; i < this.sources.length; i++) {
+            if (this.repeatedSource[i]) continue;
             EnergySource source = source(this.sources[i]);
             if (networkVoltage > 0 && EnergyUnits.withinTolerance(source.outputVoltage(), networkVoltage, tolerance)) {
                 sourceAvailable[i] = Math.max(0, source.availablePower());
@@ -269,6 +279,7 @@ public final class EnergyNetwork<P> {
         long generated = 0;
         long[] draws = Apportion.distribute(Math.min(totalSource, (long) Math.ceil(fromSources - EPSILON)), sourceAvailable);
         for (int i = 0; i < this.sources.length; i++) {
+            if (this.repeatedSource[i]) continue;
             source(this.sources[i]).drawPower(draws[i]);
             generated += draws[i];
         }
