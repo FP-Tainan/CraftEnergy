@@ -55,6 +55,8 @@ public final class EnergyNetworkManager {
     private final List<EnergyNetwork<Long>> networks = new ArrayList<>();
     private final Long2ObjectOpenHashMap<List<EnergyNetwork<Long>>> byPos = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet dirty = new LongOpenHashSet();
+    /** Block entities carregadas desde o último tique, à espera da consulta ({@link #onBlockEntityLoad}). */
+    private final LongOpenHashSet loaded = new LongOpenHashSet();
     private final Long2DoubleOpenHashMap heat = new Long2DoubleOpenHashMap();
     private final LongOpenHashSet heatedThisTick = new LongOpenHashSet();
     /** Calor dos condutores que não são bloco (fios entre conectores), por instância. */
@@ -172,6 +174,7 @@ public final class EnergyNetworkManager {
     }
 
     private void tick() {
+        if (!this.loaded.isEmpty()) checkLoaded();
         if (!this.dirty.isEmpty()) rebuild();
 
         if (!this.networks.isEmpty() || !this.heat.isEmpty() || !this.detachedHeat.isEmpty()) {
@@ -297,12 +300,29 @@ public final class EnergyNetworkManager {
         if (manager != null) manager.chunkUnloaded(chunk);
     }
 
+    /**
+     * A block entity chega no meio do carregamento do chunk, antes de ele ficar pronto: uma consulta que pedisse ali
+     * a block entity do bloco (a da sonda pede a da parte de baixo) esperaria pelo próprio chunk e travaria o
+     * servidor. A consulta fica para o começo do próximo tique.
+     */
     static void onBlockEntityLoad(ServerLevel level, BlockEntity blockEntity) {
-        BlockPos pos = blockEntity.getBlockPos();
-        for (Direction direction : Direction.values()) {
-            if (CraftEnergyApi.NODE.find(level, pos, blockEntity.getBlockState(), blockEntity, direction) != null) {
-                get(level).invalidate(pos);
-                return;
+        get(level).loaded.add(blockEntity.getBlockPos().asLong());
+    }
+
+    /** As block entities carregadas desde o último tique: as que são nós de energia refazem a rede em volta. */
+    private void checkLoaded() {
+        long[] positions = this.loaded.toLongArray();
+        this.loaded.clear();
+        for (long packed : positions) {
+            BlockPos pos = BlockPos.of(packed);
+            if (!this.level.isLoaded(pos)) continue;
+            BlockEntity blockEntity = this.level.getBlockEntity(pos);
+            if (blockEntity == null) continue;
+            for (Direction direction : Direction.values()) {
+                if (CraftEnergyApi.NODE.find(this.level, pos, blockEntity.getBlockState(), blockEntity, direction) != null) {
+                    invalidate(pos);
+                    break;
+                }
             }
         }
     }
